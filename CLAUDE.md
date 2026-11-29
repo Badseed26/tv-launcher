@@ -268,8 +268,8 @@ the TV keeps a long poll open to it (`Link.java`), so a tool call reaches the TV
   address; `/push/` never controls it, so setup hung), iPhones only ask for the permission inside the tap itself, and
   Claude keeps a copy of a connector's tool list, so new relay tools need EC TV disconnected and connected again in
   Claude's Settings, Connectors. The page shows each step with its own time limit.
-- Work order (Ethan, 29/11), in the connector's instructions: the Hub first, then the TV, then the PC (the Claude desktop
-  app's own browser first, then Claude in Chrome).
+- Work order (Ethan, 29/11), in the connector's instructions: the Hub first, then the TV, then Claude in Chrome (Ethan's
+  personal PC first, his work laptop if that's not connected).
 - Helper rule (Ethan, 29/11): the connector's instructions and the hub_run and hub_helpers descriptions tell every chat to
   check the Hub's helpers before a Hub job, and to save one after any job no helper could do in one run, then tell Ethan
   it waits for his OK in the Hub. Changing that wording means EC TV disconnected and connected again in Claude's
