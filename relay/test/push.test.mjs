@@ -264,3 +264,50 @@ test('Hub Link Hub card: the phone asks through the relay, the Hub answers on it
   assert.equal((await r.json()).removed, 1);
   assert.equal((await go('/push/alerts', { headers: P })).status, 401);
 });
+
+test('hub_update: the relay passes it to the Hub, then waits for the Hub to come back on the new build (29/11)', async () => {
+  const storage = memStorage();
+  const h = new Hub({ storage }, {});
+  h.updateWait = { step: 20, settle: 60, max: 3000 };
+  const O = 'https://relay.example.workers.dev';
+  const go = (p, init) => h.fetch(new Request(O + p, init));
+  const hubKey = 'k'.repeat(64);
+  await storage.put('hubkey', Buffer.from(await subtle.digest('SHA-256', new TextEncoder().encode(hubKey))).toString('hex'));
+  const H = { authorization: 'Bearer ' + hubKey, 'content-type': 'application/json' };
+  // a fake Hub: build 40 answers hub_update with installing, goes quiet (restarting), then build 41 polls again
+  let build = 40;
+  let up = true;
+  const seen = [];
+  const loop = (async () => {
+    for (let k = 0; k < 40; k++) {
+      if (!up) { await new Promise((r) => setTimeout(r, 30)); continue; }
+      const r = await go('/hub/poll', { headers: H });
+      if (r.status !== 200) continue;
+      const cmd = await r.json();
+      seen.push(cmd.tool);
+      const result = cmd.tool === 'hub_update' ? { build, ready: 41, installing: true, note: 'Restarting' } : { build, mode: 'running' };
+      await go('/hub/result', { method: 'POST', headers: H, body: JSON.stringify({ id: cmd.id, result }) });
+      if (cmd.tool === 'hub_update') { up = false; setTimeout(() => { build = 41; up = true; }, 150); }
+      if (cmd.tool === 'hub_status' && build === 41) return;
+    }
+  })();
+  await new Promise((r) => setTimeout(r, 10));
+  const out = await h.tool('hub_update', {}, O);
+  const v = JSON.parse(out.content[0].text);
+  assert.equal(v.installed, true);
+  assert.equal(v.build, 41);
+  assert.equal(seen[0], 'hub_update');
+  assert.ok(seen.includes('hub_status'));
+  await loop;
+  // nothing waiting: the Hub's answer comes straight back, no waiting
+  const quiet = (async () => {
+    const r = await go('/hub/poll', { headers: H });
+    const cmd = await r.json();
+    await go('/hub/result', { method: 'POST', headers: H, body: JSON.stringify({ id: cmd.id, result: { build: 41, ready: null, installing: false, note: 'This is the newest build.' } }) });
+  })();
+  await new Promise((r) => setTimeout(r, 10));
+  const none = JSON.parse((await h.tool('hub_update', {}, O)).content[0].text);
+  assert.equal(none.installing, false);
+  assert.equal(none.installed, undefined);
+  await quiet;
+});
