@@ -163,6 +163,9 @@ export class Hub {
       if (p === '/phub/pair' && m === 'POST') return this.devPair(req, 'phubpair', 'phubkey');
       if (p === '/phub/poll' && m === 'GET') return (await this.devAuth(req, 'phubkey')) ? this.chPoll(this.phub, req) : json({ error: 'bad key' }, 401);
       if (p === '/phub/result' && m === 'POST') return (await this.devAuth(req, 'phubkey')) ? this.chResult(this.phub, req) : json({ error: 'bad key' }, 401);
+      // Helper and Allow sync between the PC Hub and the phone Hub (6/12): each Hub on its own key, see syncPost
+      if (p === '/hub/sync') return (await this.devAuth(req, 'hubkey')) ? this.syncRoute(req, u, m, 'pc') : json({ error: 'bad key' }, 401);
+      if (p === '/phub/sync') return (await this.devAuth(req, 'phubkey')) ? this.syncRoute(req, u, m, 'phone') : json({ error: 'bad key' }, 401);
       if (p.startsWith('/app/')) return await this.app.route(req, p, m, origin);
       if (p === '/push' || p.startsWith('/push/')) return this.pushRoute(req, p, m, origin);
       if (p === '/tv/pair' && m === 'POST') return this.tvPair(req);
@@ -409,6 +412,64 @@ export class Hub {
     this.cmds.push({ id, cmd, args });
     this.pump();
     return p;
+  }
+
+  // ------------------------------------------------------------------ helper and Allow sync (6/12)
+  // The PC Hub and the phone Hub keep their helpers, helper OKs, Allows and two switches in step through here. The
+  // relay only holds the items: each one is signed by the Hub that made it with a key only the two Hubs have (it never
+  // comes here), and the other Hub checks it before it touches anything, so nothing here can add an Allow or OK a
+  // helper. A Hub only posts items in its own name (d), and the other one gets a nudge on its poll to come and take
+  // them. Nothing from Claude's tools reaches this.
+  async syncRoute(req, u, m, me) {
+    if (m === 'POST') return this.syncPost(req, me);
+    if (m === 'GET') return json(await this.syncGet(Number(u.searchParams.get('since')) || 0, Number(u.searchParams.get('max')) || 200));
+    return json({ error: 'GET or POST' }, 405);
+  }
+
+  async syncPost(req, me) {
+    const b = await req.json().catch(() => null);
+    const items = b && Array.isArray(b.items) ? b.items : null;
+    if (!items || items.length > 600) return json({ error: 'items: a list of 600 at most' }, 400);
+    const idx = (await this.ctx.storage.get('sync:idx')) || {};
+    let v = (await this.ctx.storage.get('sync:v')) || 0;
+    let took = 0;
+    for (const it of items) {
+      if (!it || typeof it.k !== 'string' || !it.k || it.k.length > 600 || it.d !== me || !Number.isFinite(it.t) || !it.r || typeof it.r !== 'object' || Array.isArray(it.r)
+        || typeof it.m !== 'string' || it.m.length > 100 || JSON.stringify(it.r).length > 70000) return json({ error: 'an item isn\'t right' }, 400);
+      if (!idx[it.k] && Object.keys(idx).length >= 3000) return json({ error: 'too many items' }, 400);
+      const old = idx[it.k] ? await this.ctx.storage.get('sync:i:' + it.k) : null;
+      if (old && (old.t > it.t || (old.t === it.t && String(old.d) > String(it.d)))) continue;
+      v += 1;
+      await this.ctx.storage.put('sync:i:' + it.k, { k: it.k, t: it.t, d: it.d, r: it.r, m: it.m, seq: v });
+      idx[it.k] = v;
+      took++;
+    }
+    await this.ctx.storage.put('sync:idx', idx);
+    await this.ctx.storage.put('sync:v', v);
+    if (took) this.syncNudge(me === 'pc' ? this.phub : this.hub);
+    return json({ ok: true, v, took });
+  }
+
+  async syncGet(since, max) {
+    const idx = (await this.ctx.storage.get('sync:idx')) || {};
+    const v = (await this.ctx.storage.get('sync:v')) || 0;
+    const n = Math.max(1, Math.min(500, max));
+    const keys = Object.entries(idx).filter(([, seq]) => seq > since).sort((a, b) => a[1] - b[1]);
+    const page = keys.slice(0, n);
+    const items = [];
+    for (const [k] of page) {
+      const x = await this.ctx.storage.get('sync:i:' + k);
+      if (x) items.push({ k: x.k, t: x.t, d: x.d, r: x.r, m: x.m });
+    }
+    const more = keys.length > n;
+    return { v: more ? page[page.length - 1][1] : v, items, more };
+  }
+
+  // A nudge on the other Hub's poll (one waiting at most): it comes and takes what changed. Nothing rides on it.
+  syncNudge(ch) {
+    ch.cmds = ch.cmds.filter((c) => c.tool !== 'hub_sync');
+    ch.cmds.push({ id: crypto.randomUUID(), tool: 'hub_sync', args: {} });
+    this.chPump(ch);
   }
 
   // ------------------------------------------------------------------ the Hub app (same pattern as the TV)
