@@ -350,6 +350,29 @@ test("the Hub on Ethan's iPhone: its own link, key and channel; device:'phone' r
   assert.equal((await go('/hub/phone-code', { method: 'POST', headers: PH })).status, 401);
   assert.equal((await go('/phub/poll', { headers: PC })).status, 401);
   assert.equal((await go('/phub/result', { method: 'POST', headers: PC, body: '{}' })).status, 401);
+  // the phone's scripts' alerts (6/12): add and a photo with its own key, only a script's own (s-...) alerts, never
+  // the PC Hub's or Claude's, never the list or a tick
+  await h.push.addAlerts([{ id: 'n-9527-9', level: 'minor', body: 'a PC Hub alert' }], 'hub', O);
+  assert.equal((await go('/phub/alerts', { method: 'POST', headers: J, body: '{}' })).status, 401, 'no key, nothing');
+  assert.equal((await go('/phub/alerts', { method: 'POST', headers: PC, body: '{}' })).status, 401, "the PC's key isn't the phone's");
+  r = await go('/phub/alerts', { method: 'POST', headers: PH, body: JSON.stringify({ items: [
+    { id: 's-ec-notes-watch-x1', level: 'minor', title: '9527', body: 'from the phone' },
+    { id: 'n-9527-9', level: 'major', body: 'over the PC one' }, { id: 'nclaude1', body: 'a fake note' }] }) });
+  assert.equal((await r.json()).added, 1, "only the script's own alert goes in");
+  let al = await h.push.alerts();
+  assert.equal(al.find((x) => x.id === 'n-9527-9').body, 'a PC Hub alert', 'the PC alert is untouched');
+  assert.equal(al.find((x) => x.id === 's-ec-notes-watch-x1').src, 'phone hub');
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(800, 3)]).toString('base64');
+  r = await go('/phub/alerts/photo', { method: 'POST', headers: PH, body: JSON.stringify({ id: 'n-9527-9', image: jpg }) });
+  assert.equal(r.status, 400, "no photo on the PC's alert");
+  r = await go('/phub/alerts/photo', { method: 'POST', headers: PH, body: JSON.stringify({ id: 's-ec-notes-watch-x1', image: jpg }) });
+  assert.equal(r.status, 200);
+  assert.equal((await h.push.alerts()).find((x) => x.id === 's-ec-notes-watch-x1').photo, true);
+  for (const [path, m] of [['/phub/alerts', 'GET'], ['/phub/alerts/tick', 'POST'], ['/phub/alerts/photo', 'GET']]) {
+    r = await go(path + (m === 'GET' ? '?id=s-ec-notes-watch-x1' : ''), { method: m, headers: PH, body: m === 'POST' ? JSON.stringify({ id: 's-ec-notes-watch-x1', done: true }) : undefined });
+    assert.equal(r.status, 404, path + ' ' + m);
+  }
+  assert.equal((await h.push.alerts()).find((x) => x.id === 's-ec-notes-watch-x1').done, false, 'no tick from the phone Hub');
   // a call with device:'phone' goes down the phone's poll (never the PC's) without the device word
   const pcPoll = go('/hub/poll', { headers: PC });
   const poll = go('/phub/poll', { headers: PH });

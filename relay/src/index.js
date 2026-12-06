@@ -8,7 +8,8 @@
 // The Hub (27/11): Ethan's Hub app on his PC links the same way the TV does (pairs with hub_pair, long polls /hub/poll,
 // answers on /hub/result), and its hub_* tools show up in this same connector. The Hub on his iPhone (6/12) links the
 // same way on a channel and key of its own (/phub/pair, /phub/poll, /phub/result): a hub_* call with device:'phone'
-// goes to it. Its key opens nothing else here (no alerts, no phones, no Hub Link card). Every Hub rule (the button guard, the
+// goes to it. Its key opens nothing else here (no alert list or ticks, no phones, no Hub Link card); it only adds its
+// scripts' own alerts and their photos (/phub/alerts, 6/12). Every Hub rule (the button guard, the
 // send block, Ethan's Allow list, Stop all, Act level on or off) runs in the Hub, so the relay can't get round those either.
 
 import { Push, vapidKeys, PAGE, APP, SW, MANIFEST, ICON } from './push.js';
@@ -163,6 +164,7 @@ export class Hub {
       if (p === '/phub/pair' && m === 'POST') return this.devPair(req, 'phubpair', 'phubkey');
       if (p === '/phub/poll' && m === 'GET') return (await this.devAuth(req, 'phubkey')) ? this.chPoll(this.phub, req) : json({ error: 'bad key' }, 401);
       if (p === '/phub/result' && m === 'POST') return (await this.devAuth(req, 'phubkey')) ? this.chResult(this.phub, req) : json({ error: 'bad key' }, 401);
+      if (p.startsWith('/phub/alerts')) return (await this.devAuth(req, 'phubkey')) ? this.phubAlerts(req, p, m, origin) : json({ error: 'bad key' }, 401);
       // Helper and Allow sync between the PC Hub and the phone Hub (6/12): each Hub on its own key, see syncPost
       if (p === '/hub/sync') return (await this.devAuth(req, 'hubkey')) ? this.syncRoute(req, u, m, 'pc') : json({ error: 'bad key' }, 401);
       if (p === '/phub/sync') return (await this.devAuth(req, 'phubkey')) ? this.syncRoute(req, u, m, 'phone') : json({ error: 'bad key' }, 401);
@@ -198,6 +200,25 @@ export class Hub {
     if (p === '/hub/alerts' && m === 'POST') return json(await this.push.addAlerts(b.items, 'hub', origin));
     if (p === '/hub/alerts/tick' && m === 'POST') return json({ ok: await this.push.tick(b.id, b.done !== false) });
     if (p === '/hub/alerts/photo' && m === 'POST') { const err = await this.push.putPhoto(b.id, b.image); return err ? json({ error: err }, 400) : json({ ok: true }); }
+    return new Response('Not here', { status: 404 });
+  }
+
+  // The phone Hub's scripts' alerts (6/12): add (or update) and a photo, nothing else. Only a script's own alerts
+  // (the Hub names them s-<script>-<id>), so the phone's key never touches the PC Hub's own alerts, Claude's notes
+  // or the list itself (no reading, no ticks).
+  async phubAlerts(req, p, m, origin) {
+    if (m !== 'POST') return new Response('Not here', { status: 404 });
+    const b = await req.json().catch(() => ({}));
+    const own = (id) => typeof id === 'string' && /^s-[a-z0-9-]{1,40}-[A-Za-z0-9_-]{1,60}$/.test(id);
+    if (p === '/phub/alerts') {
+      const items = (Array.isArray(b.items) ? b.items : []).filter((x) => x && own(x.id));
+      return json(await this.push.addAlerts(items, 'phone hub', origin));
+    }
+    if (p === '/phub/alerts/photo') {
+      if (!own(b.id)) return json({ error: 'not a script alert' }, 400);
+      const err = await this.push.putPhoto(b.id, b.image);
+      return err ? json({ error: err }, 400) : json({ ok: true });
+    }
     return new Response('Not here', { status: 404 });
   }
 

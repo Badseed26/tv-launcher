@@ -254,7 +254,9 @@ the TV keeps a long poll open to it (`Link.java`), so a tool call reaches the TV
   (`/phub/pair`, `/phub/poll`, `/phub/result`). hub_pair `device:'phone'` makes its link line (pasted in the app's
   Claude panel); `device:'phone'` on hub_status, hub_read, hub_run, hub_wait, hub_helpers or hub_activity sends that
   call down the phone's poll, with `device` taken off first. Its key opens nothing else: not the PC Hub's poll, the
-  alerts, the phones list or the Hub Link card (those stay the PC Hub's). hub_signin, hub_recordings, hub_inbox and
+  alert list or ticks, the phones list or the Hub Link card (those stay the PC Hub's). The one thing it adds (6/12,
+  Ethan OK'd the deploy): its scripts' own alerts and their photos, POST `/phub/alerts` and `/phub/alerts/photo`, only
+  ids the Hub names `s-<script>-<id>` (never the PC Hub's alerts or Claude's notes), source `phone hub`. hub_signin, hub_recordings, hub_inbox and
   hub_update are answered here as not on the phone yet. The app only polls while it's open on the phone.
   A `device` word that isn't 'phone' or 'pc' is refused, never sent to the PC Hub.
 - The Hub app for SideStore (6/12, `relay/src/app.js`, Ethan: "no easier way?"): the relay holds the iPhone Hub's
