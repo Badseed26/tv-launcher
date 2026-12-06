@@ -538,6 +538,10 @@ export class Hub {
       for (const b of imgs.slice(0, 6)) content.push({ type: 'image', data: b, mimeType: 'image/jpeg' });
       return { content, isError: r.ok === false };
     };
+    // device is 'phone' or 'pc' (or left out: the PC). Anything else is refused, never quietly sent to the PC Hub.
+    if (/^hub_/.test(name) && a && a.device !== undefined && a.device !== 'phone' && a.device !== 'pc') {
+      return this.hubOut({ error: "device is 'phone' or 'pc' (leave it out for the PC Hub)" });
+    }
     switch (name) {
       case 'tv_pair': {
         const code = rand(4).toUpperCase();

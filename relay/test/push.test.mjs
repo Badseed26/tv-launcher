@@ -399,4 +399,13 @@ test("the Hub on Ethan's iPhone: its own link, key and channel; device:'phone' r
   assert.deepEqual(cmd3.args, {});
   await go('/hub/result', { method: 'POST', headers: PC, body: JSON.stringify({ id: cmd3.id, result: { build: 66 } }) });
   assert.match((await ask3).content[0].text, /"build": 66/);
+  // any other device word is refused: it never falls through to the PC Hub, and never makes a code
+  for (const [name, args] of [['hub_run', { device: 'Phone', site: 'web', steps: [{ do: 'read' }] }], ['hub_status', { device: 'iphone' }],
+    ['hub_helpers', { device: '', action: 'list' }], ['hub_pair', { device: 'PHONE' }], ['hub_update', { device: 1 }]]) {
+    const no = await call(name, args);
+    assert.equal(no.isError, true, name);
+    assert.match(no.content[0].text, /device is 'phone' or 'pc'/);
+  }
+  assert.equal(h.hub.cmds.length, 0);
+  assert.equal(h.phub.cmds.length, 0);
 });
