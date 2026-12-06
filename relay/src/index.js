@@ -12,6 +12,7 @@
 // send block, Ethan's Allow list, Stop all, Act level on or off) runs in the Hub, so the relay can't get round those either.
 
 import { Push, vapidKeys, PAGE, APP, SW, MANIFEST, ICON } from './push.js';
+import { AppStore } from './app.js';
 
 export default {
   async fetch(req, env) {
@@ -108,6 +109,8 @@ const PHONE_TOOLS = [
     inputSchema: { type: 'object', properties: { title: { type: 'string' }, body: { type: 'string' }, tag: { type: 'string' } }, required: ['body'] } },
   { name: 'phone_list', description: "The phones set up for Hub alerts (name, when added, last delivered). remove {id} takes one off.",
     inputSchema: { type: 'object', properties: { remove: { type: 'string' } } } },
+  { name: 'hub_app', description: "The Hub app for Ethan's iPhone as the relay holds it for SideStore: which version and build is up, and the source address Ethan adds once in SideStore (Sources, +) so new builds show there as an Update. Only give the address to Ethan, in chat, when he asks for it: never put it in a repo, a log, a notice or a page. newAddress:true makes a new address (the old one stops working), only when he asks.",
+    inputSchema: { type: 'object', properties: { newAddress: { type: 'boolean' } } } },
 ];
 
 // Relay tool name -> the Hub's own tool name
@@ -130,6 +133,8 @@ export class Hub {
     // The Hub on Ethan's iPhone: a channel and key of its own, Claude's tools only
     this.phub = { cmds: [], pollers: [], waiting: new Map(), lastPoll: 0 };
     this.push = new Push(ctx.storage);
+    // The Hub app for Ethan's iPhone, for SideStore to update from (app.js)
+    this.app = new AppStore(ctx.storage);
   }
 
   async fetch(req) {
@@ -158,6 +163,7 @@ export class Hub {
       if (p === '/phub/pair' && m === 'POST') return this.devPair(req, 'phubpair', 'phubkey');
       if (p === '/phub/poll' && m === 'GET') return (await this.devAuth(req, 'phubkey')) ? this.chPoll(this.phub, req) : json({ error: 'bad key' }, 401);
       if (p === '/phub/result' && m === 'POST') return (await this.devAuth(req, 'phubkey')) ? this.chResult(this.phub, req) : json({ error: 'bad key' }, 401);
+      if (p.startsWith('/app/')) return this.app.route(req, p, m, origin);
       if (p === '/push' || p.startsWith('/push/')) return this.pushRoute(req, p, m, origin);
       if (p === '/tv/pair' && m === 'POST') return this.tvPair(req);
       if (p === '/tv/poll' && m === 'GET') return (await this.tvAuth(req)) ? this.tvPoll(req) : json({ error: 'bad key' }, 401);
@@ -612,6 +618,8 @@ export class Hub {
         if (a.remove) { const n = await this.push.remove(String(a.remove)); return { content: [{ type: 'text', text: n ? 'Taken off.' : 'No phone with that id.' }] }; }
         return { content: [{ type: 'text', text: JSON.stringify(await this.push.list()) }] };
       }
+      case 'hub_app':
+        return { content: [{ type: 'text', text: JSON.stringify(await this.app.about(origin, a.newAddress === true), null, 1) }] };
       case 'hub_pair': {
         const code = rand(4).toUpperCase();
         const phone = a.device === 'phone';

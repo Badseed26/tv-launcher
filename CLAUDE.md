@@ -256,6 +256,16 @@ the TV keeps a long poll open to it (`Link.java`), so a tool call reaches the TV
   call down the phone's poll, with `device` taken off first. Its key opens nothing else: not the PC Hub's poll, the
   alerts, the phones list or the Hub Link card (those stay the PC Hub's). hub_signin, hub_recordings, hub_inbox and
   hub_update are answered here as not on the phone yet. The app only polls while it's open on the phone.
+  A `device` word that isn't 'phone' or 'pc' is refused, never sent to the PC Hub.
+- The Hub app for SideStore (6/12, `relay/src/app.js`, Ethan: "no easier way?"): the relay holds the iPhone Hub's
+  `Hub.ipa` and serves a SideStore source for it at `/app/<40 random characters>/source.json` (with `Hub.ipa` and
+  `icon.png` beside it), so a new build shows on the phone as an Update he taps himself. A build goes up at
+  `/app/upload` only with GitHub's own signed token (OIDC) for the Hub repo's `ios-hub.yml` workflow: signature
+  against GitHub's published keys, made for this relay, not expired, the repo by name and number, the owner by
+  number, GitHub's own machines. No kept secret. Only a build with a higher version and build number is kept. The
+  hub_app tool says what's held and gives the source's address, for Ethan only, in chat: never put it in this
+  public repo, a log, a notice or a page (newAddress:true makes a new one, when he asks). Nothing in it reaches the
+  Hub's channels, keys, alerts or tools. Never loosen what a build is taken on, and every change gets a test.
 - Phone alerts (28/11, `relay/src/push.js`): web push from the relay straight to Ethan's phone (Apple's or Google's push
   service only, every message encrypted for the phone, RFC 8291; VAPID keys made by the relay and kept in its storage, never
   in this repo). phone_pair gives a one-time code (15 min, 5 tries); Ethan opens `<relay>/push` on the phone (iPhone: Add to
