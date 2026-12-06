@@ -250,6 +250,12 @@ the TV keeps a long poll open to it (`Link.java`), so a tool call reaches the TV
   a `link <url> <code>` line Ethan pastes in the Hub's Claude panel. hub_signin (27/11) asks the Hub to sign in with Ethan's saved login
   (the Hub's back end fills it, Claude only hears signed-in, code-needed, bot-check and so on). hub_recordings (27/11) reads
   the Teach Claude recordings Ethan sent from the Hub (his own steps on a job, to learn it from). Tested 27/11 on wrangler dev: 14 to 23 ms a call.
+- The Hub on Ethan's iPhone (6/12, Custom-Browser-Hub `ios/hub`): a third channel with a key of its own
+  (`/phub/pair`, `/phub/poll`, `/phub/result`). hub_pair `device:'phone'` makes its link line (pasted in the app's
+  Claude panel); `device:'phone'` on hub_status, hub_read, hub_run, hub_wait, hub_helpers or hub_activity sends that
+  call down the phone's poll, with `device` taken off first. Its key opens nothing else: not the PC Hub's poll, the
+  alerts, the phones list or the Hub Link card (those stay the PC Hub's). hub_signin, hub_recordings, hub_inbox and
+  hub_update are answered here as not on the phone yet. The app only polls while it's open on the phone.
 - Phone alerts (28/11, `relay/src/push.js`): web push from the relay straight to Ethan's phone (Apple's or Google's push
   service only, every message encrypted for the phone, RFC 8291; VAPID keys made by the relay and kept in its storage, never
   in this repo). phone_pair gives a one-time code (15 min, 5 tries); Ethan opens `<relay>/push` on the phone (iPhone: Add to

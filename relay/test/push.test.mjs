@@ -311,3 +311,92 @@ test('hub_update: the relay passes it to the Hub, then waits for the Hub to come
   assert.equal(none.installed, undefined);
   await quiet;
 });
+
+test("the Hub on Ethan's iPhone: its own link, key and channel; device:'phone' reaches it and only Claude's tools do (6/12)", async () => {
+  const storage = memStorage();
+  const h = new Hub({ storage }, {});
+  h.push.fetch = async () => ({ status: 201 });
+  const O = 'https://relay.example.workers.dev';
+  const go = (p, init) => h.fetch(new Request(O + p, init));
+  const J = { 'content-type': 'application/json' };
+  const call = (name, args) => h.rpc('tools/call', { name, arguments: args || {} }, O);
+  // the PC Hub is linked already
+  const pcKey = 'h'.repeat(64);
+  await storage.put('hubkey', Buffer.from(await subtle.digest('SHA-256', new TextEncoder().encode(pcKey))).toString('hex'));
+  const PC = { authorization: 'Bearer ' + pcKey, ...J };
+  // not linked yet: a phone call says so, and the PC's link code doesn't pair a phone
+  const off = await call('hub_status', { device: 'phone' });
+  assert.equal(off.isError, true);
+  assert.match(off.content[0].text, /phone Hub isn't linked/);
+  let t = await call('hub_pair', {});
+  const pcCode = /link \S+ (\w+)$/.exec(t.content[0].text)[1];
+  let r = await go('/phub/pair', { method: 'POST', headers: J, body: JSON.stringify({ code: pcCode }) });
+  assert.equal(r.status, 403);
+  // its own code and key
+  t = await call('hub_pair', { device: 'phone' });
+  assert.match(t.content[0].text, /iPhone/);
+  const code = /link \S+ (\w+)$/.exec(t.content[0].text)[1];
+  r = await go('/hub/pair', { method: 'POST', headers: J, body: JSON.stringify({ code: 'ZZZZZZZZ' }) });
+  assert.equal(r.status, 403, "the phone's code isn't spent on the PC's route");
+  r = await go('/phub/pair', { method: 'POST', headers: J, body: JSON.stringify({ code }) });
+  assert.equal(r.status, 200);
+  const key = (await r.json()).key;
+  assert.ok(key.length >= 32);
+  assert.equal(await storage.get('hubkey'), Buffer.from(await subtle.digest('SHA-256', new TextEncoder().encode(pcKey))).toString('hex'), "the PC's key is untouched");
+  const PH = { authorization: 'Bearer ' + key, ...J };
+  // the phone's key opens only its own channel: none of the PC Hub's routes, and the PC's key not the phone's
+  for (const p of ['/hub/poll', '/hub/alerts', '/hub/phones']) assert.equal((await go(p, { headers: PH })).status, 401, p);
+  assert.equal((await go('/hub/result', { method: 'POST', headers: PH, body: '{}' })).status, 401);
+  assert.equal((await go('/hub/phone-code', { method: 'POST', headers: PH })).status, 401);
+  assert.equal((await go('/phub/poll', { headers: PC })).status, 401);
+  assert.equal((await go('/phub/result', { method: 'POST', headers: PC, body: '{}' })).status, 401);
+  // a call with device:'phone' goes down the phone's poll (never the PC's) without the device word
+  const pcPoll = go('/hub/poll', { headers: PC });
+  const poll = go('/phub/poll', { headers: PH });
+  await new Promise((res) => setTimeout(res, 10));
+  const ask = call('hub_run', { device: 'phone', site: 'web', dry: true, steps: [{ do: 'read' }] });
+  const cmd = await (await poll).json();
+  assert.equal(cmd.tool, 'hub_run');
+  assert.deepEqual(cmd.args, { site: 'web', dry: true, steps: [{ do: 'read' }] });
+  r = await go('/phub/result', { method: 'POST', headers: PH, body: JSON.stringify({ id: cmd.id, result: { done: 1, device: 'phone' } }) });
+  assert.equal(r.status, 200);
+  assert.match((await ask).content[0].text, /"device": "phone"/);
+  // names map as the PC's do
+  const poll2 = go('/phub/poll', { headers: PH });
+  await new Promise((res) => setTimeout(res, 10));
+  const ask2 = call('hub_read', { device: 'phone', site: 'aroflo' });
+  const cmd2 = await (await poll2).json();
+  assert.equal(cmd2.tool, 'read_page');
+  await go('/phub/result', { method: 'POST', headers: PH, body: JSON.stringify({ id: cmd2.id, error: 'Claude is turned off in the Hub' }) });
+  const said = await ask2;
+  assert.equal(said.isError, true);
+  assert.match(said.content[0].text, /turned off/);
+  // what the phone hasn't got is answered here, and nothing goes down either poll for it
+  for (const name of ['hub_signin', 'hub_recordings', 'hub_inbox', 'hub_update']) {
+    const no = await call(name, { device: 'phone', site: 'aroflo' });
+    assert.equal(no.isError, true, name);
+    assert.match(no.content[0].text, /phone Hub doesn't have that yet/);
+  }
+  assert.equal(h.phub.cmds.length, 0);
+  assert.equal(h.hub.cmds.length, 0);
+  // the Hub Link card on Ethan's phone page still asks the PC Hub only
+  const ph = await phone();
+  const pc = await (await go('/hub/phone-code', { method: 'POST', headers: PC })).json();
+  r = await go('/push/subscribe', { method: 'POST', headers: J, body: JSON.stringify({ code: pc.code, sub: { endpoint: 'https://web.push.apple.com/QWxs', keys: ph.keys }, name: 'iPhone' }) });
+  const P = { authorization: 'Bearer ' + (await r.json()).token, ...J };
+  const card = go('/push/hub', { headers: P });
+  const linkCmd = await (await pcPoll).json();
+  assert.equal(linkCmd.tool, 'link_status');
+  assert.equal(h.phub.cmds.length, 0);
+  await go('/hub/result', { method: 'POST', headers: PC, body: JSON.stringify({ id: linkCmd.id, result: { mode: 'running' } }) });
+  assert.equal((await (await card).json()).mode, 'running');
+  // without device a call still goes to the PC Hub, and device:'pc' is the same
+  const pcPoll2 = go('/hub/poll', { headers: PC });
+  await new Promise((res) => setTimeout(res, 10));
+  const ask3 = call('hub_status', { device: 'pc' });
+  const cmd3 = await (await pcPoll2).json();
+  assert.equal(cmd3.tool, 'hub_status');
+  assert.deepEqual(cmd3.args, {});
+  await go('/hub/result', { method: 'POST', headers: PC, body: JSON.stringify({ id: cmd3.id, result: { build: 66 } }) });
+  assert.match((await ask3).content[0].text, /"build": 66/);
+});
