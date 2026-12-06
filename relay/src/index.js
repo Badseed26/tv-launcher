@@ -109,8 +109,8 @@ const PHONE_TOOLS = [
     inputSchema: { type: 'object', properties: { title: { type: 'string' }, body: { type: 'string' }, tag: { type: 'string' } }, required: ['body'] } },
   { name: 'phone_list', description: "The phones set up for Hub alerts (name, when added, last delivered). remove {id} takes one off.",
     inputSchema: { type: 'object', properties: { remove: { type: 'string' } } } },
-  { name: 'hub_app', description: "The Hub app for Ethan's iPhone as the relay holds it for SideStore: which version and build is up, and the source address Ethan adds once in SideStore (Sources, +) so new builds show there as an Update. Only give the address to Ethan, in chat, when he asks for it: never put it in a repo, a log, a notice or a page. newAddress:true makes a new address (the old one stops working), only when he asks.",
-    inputSchema: { type: 'object', properties: { newAddress: { type: 'boolean' } } } },
+  { name: 'hub_app', description: "The Hub app for Ethan's iPhone as the relay holds it for SideStore: which version and build is up, and the source address Ethan adds once in SideStore (Sources, +) so new builds show there as an Update. Only give the address to Ethan, in chat, when he asks for it: never put it in a repo, a log, a notice or a page.",
+    inputSchema: { type: 'object', properties: {} } },
 ];
 
 // Relay tool name -> the Hub's own tool name
@@ -163,7 +163,7 @@ export class Hub {
       if (p === '/phub/pair' && m === 'POST') return this.devPair(req, 'phubpair', 'phubkey');
       if (p === '/phub/poll' && m === 'GET') return (await this.devAuth(req, 'phubkey')) ? this.chPoll(this.phub, req) : json({ error: 'bad key' }, 401);
       if (p === '/phub/result' && m === 'POST') return (await this.devAuth(req, 'phubkey')) ? this.chResult(this.phub, req) : json({ error: 'bad key' }, 401);
-      if (p.startsWith('/app/')) return this.app.route(req, p, m, origin);
+      if (p.startsWith('/app/')) return await this.app.route(req, p, m, origin);
       if (p === '/push' || p.startsWith('/push/')) return this.pushRoute(req, p, m, origin);
       if (p === '/tv/pair' && m === 'POST') return this.tvPair(req);
       if (p === '/tv/poll' && m === 'GET') return (await this.tvAuth(req)) ? this.tvPoll(req) : json({ error: 'bad key' }, 401);
@@ -619,7 +619,7 @@ export class Hub {
         return { content: [{ type: 'text', text: JSON.stringify(await this.push.list()) }] };
       }
       case 'hub_app':
-        return { content: [{ type: 'text', text: JSON.stringify(await this.app.about(origin, a.newAddress === true), null, 1) }] };
+        return { content: [{ type: 'text', text: JSON.stringify(await this.app.about(origin), null, 1) }] };
       case 'hub_pair': {
         const code = rand(4).toUpperCase();
         const phone = a.device === 'phone';

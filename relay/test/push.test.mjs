@@ -411,9 +411,9 @@ test("the Hub on Ethan's iPhone: its own link, key and channel; device:'phone' r
 });
 
 // The Hub app for SideStore (app.js): a build goes up only with GitHub's own signed token for the Hub repo's
-// iPhone workflow, only a newer one is kept, and it's read only at the secret address.
+// iPhone workflow, made for that one file, only a newer one is kept, and it's read only at the secret address.
 test("the Hub app for SideStore: only the Hub repo's own build can send one up, only a newer one, read only at the secret address (6/12)", async () => {
-  const { GH_ISSUER } = await import('../src/app.js');
+  const { GH_ISSUER, versionHigher } = await import('../src/app.js');
   const storage = memStorage();
   const h = new Hub({ storage }, {});
   const O = 'https://relay.example.workers.dev';
@@ -428,106 +428,172 @@ test("the Hub app for SideStore: only the Hub repo's own build can send one up, 
   let asked = 0;
   h.app.fetch = async (u) => { asked++; assert.equal(u, GH_ISSUER + '/.well-known/jwks'); return { ok: true, json: async () => ({ keys: [gh.jwk] }) }; };
   const now = Math.floor(Date.now() / 1000);
-  const good = {
-    iss: GH_ISSUER, aud: O + '/app', exp: now + 300, iat: now, nbf: now - 5,
+  const WF = 'Badseed26/Custom-Browser-Hub/.github/workflows/ios-hub.yml@refs/heads/claude/x';
+  const base0 = {
+    iss: GH_ISSUER, exp: now + 300, iat: now, nbf: now - 5,
     repository: 'Badseed26/Custom-Browser-Hub', repository_id: '1448891418', repository_owner_id: '328668460',
-    workflow_ref: 'Badseed26/Custom-Browser-Hub/.github/workflows/ios-hub.yml@refs/heads/claude/x',
-    job_workflow_ref: 'Badseed26/Custom-Browser-Hub/.github/workflows/ios-hub.yml@refs/heads/claude/x',
+    ref: 'refs/heads/claude/x', event_name: 'push', workflow_ref: WF, job_workflow_ref: WF,
     runner_environment: 'github-hosted', run_id: '123', sha: 'a'.repeat(40),
   };
+  const shaOf = async (b) => Buffer.from(await subtle.digest('SHA-256', b)).toString('hex');
+  const audFor = async (version, build, body) => O + '/app/upload?v=' + version + '&b=' + build + '&sha256=' + (await shaOf(body));
   const sign = async (claims, key = gh.priv, head = { alg: 'RS256', typ: 'JWT', kid: 'gh1' }) => {
     const a = b64u(Buffer.from(JSON.stringify(head))) + '.' + b64u(Buffer.from(JSON.stringify(claims)));
     return a + '.' + b64u(await subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(a)));
   };
   const ipa = (n, fill) => { const b = new Uint8Array(n).fill(fill); b.set([0x50, 0x4b, 3, 4]); return b; };
-  const up = async (token, version, build, body, more = {}) => go('/app/upload', { method: 'POST', headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), 'x-app-version': version, 'x-app-build': String(build), ...more }, body });
+  const post = (token, version, build, body, more = {}) => go('/app/upload', { method: 'POST', headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), 'x-app-version': version, 'x-app-build': String(build), 'content-length': String(body.length), ...more }, body });
+  // the workflow's own send: a token made for this version, build and file
+  const send = async (version, build, body, claims = {}, more = {}) => post(await sign({ ...base0, aud: await audFor(version, build, body), ...claims }), version, build, body, more);
   const first = ipa(600000, 7);
+  const aud = await audFor('0.4', 4, first);
 
   // nothing held yet: the tool says so and gives the address; the source lists no app
   let about = JSON.parse((await call('hub_app')).content[0].text);
   assert.equal(about.held, null);
   const src = about.source;
   assert.match(src, /^https:\/\/relay\.example\.workers\.dev\/app\/[0-9a-f]{40}\/source\.json$/);
-  const base = src.replace(/\/source\.json$/, '');
-  assert.deepEqual((await (await go(base.slice(O.length) + '/source.json')).json()).apps, []);
-  assert.equal((await go(base.slice(O.length) + '/Hub.ipa')).status, 404);
+  const base = src.replace(/\/source\.json$/, '').slice(O.length);
+  assert.deepEqual((await (await go(base + '/source.json')).json()).apps, []);
+  assert.equal((await go(base + '/Hub.ipa')).status, 404);
 
-  // not GitHub's build: every one of these is refused and nothing is kept
+  // not GitHub's build of the Hub: every one of these is refused and nothing is kept
+  const good = { ...base0, aud };
   const bad = [
     ['no token', null],
     ['not a token', 'abc'],
     ['another key', await sign(good, other.priv)],
     ['no signature check (alg none)', await sign(good, gh.priv, { alg: 'none', kid: 'gh1' })],
     ['another repo', await sign({ ...good, repository: 'someone/Custom-Browser-Hub' })],
+    ['the repo name in other letters', await sign({ ...good, repository: 'badseed26/custom-browser-hub' })],
     ['same name, another repo number', await sign({ ...good, repository_id: '5' })],
     ['another owner', await sign({ ...good, repository_owner_id: '5' })],
-    ['another workflow', await sign({ ...good, workflow_ref: 'Badseed26/Custom-Browser-Hub/.github/workflows/other.yml@refs/heads/x' })],
-    ['a called workflow from elsewhere', await sign({ ...good, job_workflow_ref: 'someone/else/.github/workflows/ios-hub.yml@refs/heads/x' })],
-    ['made for another place', await sign({ ...good, aud: 'https://other.workers.dev/app' })],
+    ['another workflow', await sign({ ...good, workflow_ref: 'Badseed26/Custom-Browser-Hub/.github/workflows/other.yml@refs/heads/claude/x' })],
+    ['the workflow file in other letters', await sign({ ...good, workflow_ref: WF.replace('ios-hub', 'IOS-HUB'), job_workflow_ref: WF.replace('ios-hub', 'IOS-HUB') })],
+    ['a called workflow from elsewhere', await sign({ ...good, job_workflow_ref: 'someone/else/.github/workflows/ios-hub.yml@refs/heads/claude/x' })],
+    ['a pull request', await sign({ ...good, event_name: 'pull_request', ref: 'refs/pull/9/merge', workflow_ref: WF.replace('refs/heads/claude/x', 'refs/pull/9/merge'), job_workflow_ref: WF.replace('refs/heads/claude/x', 'refs/pull/9/merge') })],
+    ['a pull request target', await sign({ ...good, event_name: 'pull_request_target' })],
+    ['a tag', await sign({ ...good, ref: 'refs/tags/x', workflow_ref: WF.replace('refs/heads/claude/x', 'refs/tags/x'), job_workflow_ref: WF.replace('refs/heads/claude/x', 'refs/tags/x') })],
+    ['another branch', await sign({ ...good, ref: 'refs/heads/other', workflow_ref: WF.replace('claude/x', 'other'), job_workflow_ref: WF.replace('claude/x', 'other') })],
+    ['the workflow from another branch than the run', await sign({ ...good, ref: 'refs/heads/main' })],
+    ['made for another place', await sign({ ...good, aud: aud.replace('relay.example', 'other') })],
+    ['made for the old plain address', await sign({ ...good, aud: O + '/app' })],
+    ['made for another version', await sign({ ...good, aud: await audFor('0.5', 4, first) })],
+    ['made for another build number', await sign({ ...good, aud: await audFor('0.4', 5, first) })],
+    ['made for another file', await sign({ ...good, aud: await audFor('0.4', 4, ipa(600000, 8)) })],
+    ['the audience as a list', await sign({ ...good, aud: [aud] })],
     ['expired', await sign({ ...good, exp: now - 5 })],
+    ['no start time', await sign({ ...good, iat: undefined })],
+    ['a start time that is not a number', await sign({ ...good, nbf: '99999999999' })],
     ['not from GitHub', await sign({ ...good, iss: 'https://example.com' })],
     ['someone\'s own machine', await sign({ ...good, runner_environment: 'self-hosted' })],
   ];
   for (const [what, token] of bad) {
-    const r = await up(token, '0.4', 4, first);
+    const r = await post(token, '0.4', 4, first);
     assert.equal(r.status, 401, what);
   }
   assert.equal(await storage.get('app:meta'), undefined);
+  assert.equal([...storage.mem.keys()].filter((k) => /^app:[0-9a-f]{12}:/.test(k)).length, 0);
+  // junk never makes the relay ask GitHub again and again
+  assert.ok(asked <= 1);
+  // not at the relay's own https address: refused whatever the token says
+  const plain = 'http://relay.example.workers.dev';
+  const tokPlain = await sign({ ...base0, aud: plain + '/app/upload?v=0.4&b=4&sha256=' + (await shaOf(first)) });
+  assert.equal((await h.fetch(new Request(plain + '/app/upload', { method: 'POST', headers: { authorization: 'Bearer ' + tokPlain, 'x-app-version': '0.4', 'x-app-build': '4', 'content-length': String(first.length) }, body: first }))).status, 401);
 
-  // the real build: odd numbers and a file that isn't an app are refused, then it's kept
-  const tok = await sign(good);
-  assert.equal((await up(tok, 'v0.4', 4, first)).status, 400);
-  assert.equal((await up(tok, '0.4', 0, first)).status, 400);
-  assert.equal((await up(tok, '0.4', 4, new Uint8Array(600000).fill(1))).status, 400);
-  assert.equal((await up(tok, '0.4', 4, ipa(500, 1))).status, 400);
-  let r = await up(tok, '0.4', 4, first, { 'x-app-notes': 'The relay link' });
+  // the real build: odd numbers, a file that isn't an app and a size not said are refused, then it's kept
+  assert.equal((await send('v0.4', 4, first)).status, 400);
+  assert.equal((await send('0.4', 0, first)).status, 400);
+  assert.equal((await send('0.4', 20000, first)).status, 400);
+  assert.equal((await send('0.4', 4, new Uint8Array(600000).fill(1))).status, 400);
+  assert.equal((await send('0.4', 4, ipa(500, 1))).status, 400);
+  assert.equal((await send('0.4', 4, first, {}, { 'content-length': '' })).status, 411);
+  let r = await send('0.4', 4, first, {}, { 'x-app-notes': 'The relay link' });
   assert.equal(r.status, 200);
   assert.equal((await r.json()).build, 4);
   assert.ok(asked >= 1 && asked <= 2); // GitHub's keys are kept, not asked for every time
 
   // read at the secret address only
-  const s1 = await (await go(base.slice(O.length) + '/source.json')).json();
+  const s1 = await (await go(base + '/source.json')).json();
   assert.equal(s1.apps.length, 1);
   const app = s1.apps[0];
   assert.equal(app.bundleIdentifier, 'au.wre.hub');
   assert.equal(app.version, '0.4');
   assert.equal(app.versions[0].buildVersion, '4');
   assert.equal(app.versions[0].localizedDescription, 'The relay link');
-  assert.equal(app.downloadURL, base + '/Hub.ipa');
+  assert.equal(app.downloadURL, O + base + '/Hub.ipa');
   assert.equal(app.size, 600000);
-  const got = new Uint8Array(await (await go(base.slice(O.length) + '/Hub.ipa')).arrayBuffer());
+  assert.ok(app.appPermissions.privacy.NSFaceIDUsageDescription);
+  const file = await go(base + '/Hub.ipa');
+  assert.equal(file.headers.get('content-length'), '600000');
+  const got = new Uint8Array(await file.arrayBuffer());
   assert.equal(got.length, 600000);
   assert.ok(got.every((b, i) => b === first[i]));
-  assert.equal((await go(base.slice(O.length) + '/icon.png')).headers.get('content-type'), 'image/png');
-  for (const p of ['/app/' + 'a'.repeat(40) + '/source.json', '/app/' + 'a'.repeat(40) + '/Hub.ipa', '/app/source.json', '/app/Hub.ipa', '/app/', '/app/upload', base.slice(O.length) + '/other', base.slice(O.length).toUpperCase() + '/Hub.ipa']) {
+  const headOnly = await go(base + '/Hub.ipa', { method: 'HEAD' });
+  assert.equal(headOnly.status, 200);
+  assert.equal(headOnly.headers.get('content-length'), '600000');
+  assert.equal((await go(base + '/icon.png')).headers.get('content-type'), 'image/png');
+  for (const p of ['/app/' + 'a'.repeat(40) + '/source.json', '/app/' + 'a'.repeat(40) + '/Hub.ipa', '/app/source.json', '/app/Hub.ipa', '/app/', '/app/upload', base + '/other', base.toUpperCase() + '/Hub.ipa']) {
     assert.equal((await go(p)).status, 404, p);
   }
-  assert.equal((await go(base.slice(O.length) + '/Hub.ipa', { method: 'POST' })).status, 404);
+  assert.equal((await go(base + '/Hub.ipa', { method: 'POST' })).status, 404);
 
-  // an older or the same build never goes over it, and the version has to go up with the build
-  r = await (await up(tok, '0.3', 3, ipa(700000, 9))).json();
+  // the same token again: with other numbers it's refused, and with another file nothing changes (not newer)
+  const tok4 = await sign({ ...base0, aud });
+  assert.equal((await post(tok4, '9.9', 40, first)).status, 401);
+  assert.equal((await post(tok4, '0.5', 5, first)).status, 401);
+  assert.equal((await (await post(tok4, '0.4', 4, ipa(600000, 8))).json()).kept, true);
+  assert.equal(new Uint8Array(await (await go(base + '/Hub.ipa')).arrayBuffer())[100], 7);
+  // an older or the same build never goes over it; the version has to go up with the build, and not by a leap
+  r = await (await send('0.3', 3, ipa(700000, 9))).json();
   assert.equal(r.kept, true);
-  r = await (await up(tok, '0.4', 4, ipa(700000, 9))).json();
+  r = await (await send('0.4', 4, ipa(700000, 9))).json();
   assert.equal(r.kept, true);
-  assert.equal((await up(tok, '0.4', 5, ipa(700000, 9))).status, 409);
-  assert.equal((await (await go(base.slice(O.length) + '/source.json')).json()).apps[0].versions[0].buildVersion, '4');
+  assert.equal((await send('0.4', 5, ipa(700000, 9))).status, 409);
+  assert.equal((await send('0.1', 5, ipa(700000, 9))).status, 409);
+  assert.equal((await send('9.9', 999, ipa(700000, 9))).status, 409);
+  assert.equal(versionHigher('0.10', '0.9'), true);
+  assert.equal(versionHigher('0.4', '0.4.0'), false);
+  assert.equal((await (await go(base + '/source.json')).json()).apps[0].versions[0].buildVersion, '4');
+  // two at once: the second is told to wait, and nothing of it is kept
+  const slow = ipa(300000, 5);
+  h.app.busy = true;
+  assert.equal((await send('0.5', 5, slow)).status, 409);
+  h.app.busy = false;
+  // an upload that died part way: its pieces are cleared by the next one
+  await storage.put('app:pending', { gen: 'deadbeef0000', chunks: 2 });
+  await storage.put('app:deadbeef0000:0', new Uint8Array(5));
+  await storage.put('app:deadbeef0000:1', new Uint8Array(5));
   // a newer one takes its place, and the old one's pieces are gone
   const second = ipa(300000, 9);
-  assert.equal((await up(tok, '0.5', 5, second)).status, 200);
-  const got2 = new Uint8Array(await (await go(base.slice(O.length) + '/Hub.ipa')).arrayBuffer());
+  assert.equal((await send('0.4.1', 5, second)).status, 200);
+  const got2 = new Uint8Array(await (await go(base + '/Hub.ipa')).arrayBuffer());
   assert.equal(got2.length, 300000);
   assert.equal(got2[100], 9);
   assert.equal([...storage.mem.keys()].filter((k) => /^app:[0-9a-f]{12}:/.test(k)).length, 2);
+  assert.equal(await storage.get('app:pending'), undefined);
   about = JSON.parse((await call('hub_app')).content[0].text);
-  assert.deepEqual([about.held.version, about.held.build], ['0.5', 5]);
+  assert.deepEqual([about.held.version, about.held.build], ['0.4.1', 5]);
   assert.equal(about.source, src);
+  // the tool has no way to change the address
+  assert.equal(JSON.parse((await call('hub_app', { newAddress: true })).content[0].text).source, src);
 
-  // a new address when Ethan asks: the old one stops
-  const fresh = JSON.parse((await call('hub_app', { newAddress: true })).content[0].text).source;
-  assert.notEqual(fresh, src);
-  assert.equal((await go(base.slice(O.length) + '/source.json')).status, 404);
-  assert.equal((await go(fresh.slice(O.length))).status, 200);
+  // GitHub changed its keys: a new key id has them read again (once), and the build is taken
+  const gh2 = await mk('gh2');
+  const before = asked;
+  h.app.keysTried = 0;
+  h.app.fetch = async () => { asked++; return { ok: true, json: async () => ({ keys: [gh2.jwk] }) }; };
+  const third = ipa(200000, 3);
+  const tok2 = await sign({ ...base0, aud: await audFor('0.5', 6, third) }, gh2.priv, { alg: 'RS256', kid: 'gh2' });
+  assert.equal((await post(tok2, '0.5', 6, third)).status, 200);
+  assert.equal(asked, before + 1);
+  // and an unknown key id straight after doesn't make it ask again within the minute
+  assert.equal((await post(await sign({ ...base0, aud: await audFor('0.6', 7, third) }, gh2.priv, { alg: 'RS256', kid: 'gh3' }), '0.6', 7, third)).status, 401);
+  assert.equal(asked, before + 1);
+
   // the app's address opens nothing else: not the Hub's channels or the connector
-  assert.equal((await go('/hub/poll', { headers: { authorization: 'Bearer ' + fresh.split('/')[4] } })).status, 401);
-  assert.equal((await go('/phub/poll', { headers: { authorization: 'Bearer ' + fresh.split('/')[4] } })).status, 401);
+  const secret = src.split('/')[4];
+  assert.equal((await go('/hub/poll', { headers: { authorization: 'Bearer ' + secret } })).status, 401);
+  assert.equal((await go('/phub/poll', { headers: { authorization: 'Bearer ' + secret } })).status, 401);
+  assert.equal((await go('/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + secret, 'content-type': 'application/json' }, body: '{}' })).status, 401);
 });

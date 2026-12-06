@@ -261,10 +261,14 @@ the TV keeps a long poll open to it (`Link.java`), so a tool call reaches the TV
   `Hub.ipa` and serves a SideStore source for it at `/app/<40 random characters>/source.json` (with `Hub.ipa` and
   `icon.png` beside it), so a new build shows on the phone as an Update he taps himself. A build goes up at
   `/app/upload` only with GitHub's own signed token (OIDC) for the Hub repo's `ios-hub.yml` workflow: signature
-  against GitHub's published keys, made for this relay, not expired, the repo by name and number, the owner by
-  number, GitHub's own machines. No kept secret. Only a build with a higher version and build number is kept. The
-  hub_app tool says what's held and gives the source's address, for Ethan only, in chat: never put it in this
-  public repo, a log, a notice or a page (newAddress:true makes a new one, when he asks). Nothing in it reaches the
+  against GitHub's published keys, not expired, the repo by name and number, the owner by number, a push or a run
+  by hand on main or a `claude/` branch, GitHub's own machines, at the relay's https address only. The token's
+  audience names the upload address, the version, the build number and the file's SHA-256, so it's good for that
+  one file. No kept secret. Only a build with a higher version and build number is kept (the build by 50 at most),
+  one upload at a time. It can't tell the reviewed workflow from an edited one: whoever can push a branch to the Hub
+  repo can change what's sent. The hub_app tool says what's held and gives the source's address, for Ethan only, in
+  chat: never put it in this public repo, a log, a notice or a page. No tool changes the address or clears what's
+  held. Nothing in it reaches the
   Hub's channels, keys, alerts or tools. Never loosen what a build is taken on, and every change gets a test.
 - Phone alerts (28/11, `relay/src/push.js`): web push from the relay straight to Ethan's phone (Apple's or Google's push
   service only, every message encrypted for the phone, RFC 8291; VAPID keys made by the relay and kept in its storage, never
