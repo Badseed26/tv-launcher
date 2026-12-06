@@ -117,8 +117,8 @@ const PHONE_TOOLS = [
 const HUB_NAMES = { hub_wait: 'hub_wait', hub_status: 'hub_status', hub_signin: 'hub_signin', hub_recordings: 'hub_recordings', hub_read: 'read_page', hub_run: 'hub_run', hub_helpers: 'hub_helpers', hub_inbox: 'inbox_bundle', hub_activity: 'recent_activity', hub_update: 'hub_update' };
 
 // What the Hub on Ethan's iPhone answers through the relay; the rest is the PC Hub's only for now.
-const PHONE_HUB_TOOLS = new Set(['hub_status', 'hub_read', 'hub_run', 'hub_wait', 'hub_helpers', 'hub_activity']);
-const PHONE_NOT_YET = "The phone Hub doesn't have that yet (it has hub_status, hub_read, hub_run, hub_wait, hub_helpers and hub_activity). Use the PC Hub for it.";
+const PHONE_HUB_TOOLS = new Set(['hub_status', 'hub_read', 'hub_run', 'hub_wait', 'hub_helpers', 'hub_activity', 'hub_signin']);
+const PHONE_NOT_YET = "The phone Hub doesn't have that yet (it has hub_status, hub_read, hub_run, hub_wait, hub_helpers, hub_activity and hub_signin). Use the PC Hub for it.";
 
 export class Hub {
   constructor(ctx, env) {
@@ -712,7 +712,7 @@ export class Hub {
           // The phone Hub: Claude's own tools only, on its own channel. device never reaches the Hub itself.
           if (!PHONE_HUB_TOOLS.has(name)) return this.hubOut({ error: PHONE_NOT_YET });
           const { device: _d, ...rest } = a;
-          return this.hubOut(await this.hubSend(HUB_NAMES[name], rest, name === 'hub_run' || name === 'hub_wait' ? 70000 : 30000, true));
+          return this.hubOut(await this.hubSend(HUB_NAMES[name], rest, name === 'hub_run' || name === 'hub_wait' ? 70000 : name === 'hub_signin' ? 115000 : 30000, true));
         }
         if (a.device !== undefined) { const { device: _d, ...rest } = a; a = rest; }
         return this.hubOut(await this.hubSend(HUB_NAMES[name], a, name === 'hub_run' || name === 'hub_wait' ? 70000 : name === 'hub_signin' ? 115000 : 30000));

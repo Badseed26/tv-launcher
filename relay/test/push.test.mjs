@@ -372,7 +372,7 @@ test("the Hub on Ethan's iPhone: its own link, key and channel; device:'phone' r
   assert.equal(said.isError, true);
   assert.match(said.content[0].text, /turned off/);
   // what the phone hasn't got is answered here, and nothing goes down either poll for it
-  for (const name of ['hub_signin', 'hub_recordings', 'hub_inbox', 'hub_update']) {
+  for (const name of ['hub_recordings', 'hub_inbox', 'hub_update']) {
     const no = await call(name, { device: 'phone', site: 'aroflo' });
     assert.equal(no.isError, true, name);
     assert.match(no.content[0].text, /phone Hub doesn't have that yet/);
