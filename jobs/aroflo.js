@@ -118,7 +118,7 @@ ec.run(async function () {
     var $c = jQuery('.fc').first(), fc = function () { return $c.fullCalendar('clientEvents'); }, idx = new Map();
     var grab = function () {
       fc().filter(function (e) { return e.type == 'task'; }).forEach(function (e) {
-        var key = e.wrid + '|' + new Date(e.start).getTime();
+        var key = e.wrid + '|' + (e.resourcename || e.resourceid || '') + '|' + new Date(e.start).getTime(); // staff in the key (7/12: two staff starting the same job at the same time showed as one)
         if (!idx.has(key)) idx.set(key, { wrid: e.wrid, staff: e.resourcename || '', start: new Date(e.start), end: e.end ? new Date(e.end) : null,
           h: (e.headers || []).map(function (h) { return h.headerText; }).filter(Boolean),
           t: (e.title || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) });
@@ -451,15 +451,24 @@ ec.run(async function () {
     var k6 = titles().indexOf(want6); if (k6 < 0) { close6(); return ec.fail('the date picker wouldn\'t show ' + want6); }
     var cell = [].slice.call(g6.querySelectorAll('table.ui-datepicker-calendar')[k6].querySelectorAll('td')).find(function (x) { return x.textContent.trim() == String(to.getDate()) && x.querySelector('.dpday'); });
     if (!cell) { close6(); return ec.fail('no date cell for ' + to.getDate() + '/' + (to.getMonth() + 1)); }
-    // the date cells only take a real tap (jQuery UI selectable)
-    await ec.press(cell, { expect: function () { return dates6(g6) == to.getDate() + '/' + (to.getMonth() + 1); }, what: 'Dates to show ' + to.getDate() + '/' + (to.getMonth() + 1) + ' only' });
-    var rows6 = g6.querySelectorAll('input.schedStartTime');
-    if (g6.innerText.indexOf(A.staff) < 0 || rows6.length != 1) { close6(); return ec.fail('the group doesn\'t have just ' + A.staff + ' on it, nothing saved'); }
+    // several staff on one group (7/12): a same-day time change goes on that person's row only; a day move would move them all, so it stops
+    var sameDay6 = from.toDateString() == to.toDateString();
+    var rowsAll6 = [].slice.call(g6.querySelectorAll('input.schedStartTime')).map(function (x) { return x.closest('tr'); });
+    var mineRows6 = rowsAll6.filter(function (r) { return r.innerText.indexOf(A.staff) >= 0; });
+    if (rowsAll6.length > 1 && !sameDay6) { close6(); return ec.fail(rowsAll6.length + ' staff on that booking, moving the day would move them all, nothing saved'); }
+    if (mineRows6.length != 1) { close6(); return ec.fail('expected one row for ' + A.staff + ' on the booking, found ' + mineRows6.length + ', nothing saved'); }
+    var otherRows6 = rowsAll6.filter(function (r) { return r !== mineRows6[0]; });
+    var snapR6 = function () { return otherRows6.map(function (r) { return [].slice.call(r.querySelectorAll('input')).map(function (i) { return i.type == 'checkbox' ? i.checked : i.value; }).join('|'); }).join('#'); }, snapR60 = snapR6();
+    // the date cells only take a real tap (jQuery UI selectable); same day and already showing it: no tap
+    if (!(sameDay6 && dates6(g6) == to.getDate() + '/' + (to.getMonth() + 1)))
+      await ec.press(cell, { expect: function () { return dates6(g6) == to.getDate() + '/' + (to.getMonth() + 1); }, what: 'Dates to show ' + to.getDate() + '/' + (to.getMonth() + 1) + ' only' });
+    var rows6 = [mineRows6[0].querySelector('input.schedStartTime')];
+    if (g6.innerText.indexOf(A.staff) < 0) { close6(); return ec.fail(A.staff + ' isn\'t on the group, nothing saved'); }
     if ([].slice.call(g6.querySelectorAll('input[type=checkbox]')).some(function (c) { return c.checked; })) { close6(); return ec.fail('a tick box is ticked (Hidden, Send Event Messages or Single), nothing saved'); }
     var tr6 = rows6[0].closest('tr'), S6 = tr6.querySelector('input.schedStartTime'), E6 = tr6.querySelector('input.schedEndTime'), N6 = tr6.querySelector('input.schedNote');
     if (A.start) { setv(S6, A.start); await ec.sleep(300); } if (A.end) { setv(E6, A.end); await ec.sleep(300); } if (A.note != null) { setv(N6, A.note); await ec.sleep(200); }
     document.querySelectorAll('.ui-timepicker-wrapper').forEach(function (x) { x.style.display = 'none'; });
-    var got6 = { date: dates6(g6), start: S6.value, end: E6.value, note: N6.value, othersSame: snap6() == snap60, before: before6 };
+    var got6 = { date: dates6(g6), start: S6.value, end: E6.value, note: N6.value, othersSame: snap6() == snap60 && snapR6() == snapR60, otherStaff: otherRows6.length, before: before6 };
     await ec.shot('move filled');
     var good6 = (!A.start || S6.value == A.start) && (!A.end || E6.value == A.end) && (A.note == null || N6.value == A.note) && got6.othersSame;
     if (!good6) { close6(); return ec.fail('checks failed, nothing saved (window closed): ' + JSON.stringify(got6)); }
