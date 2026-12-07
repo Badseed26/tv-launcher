@@ -10,6 +10,7 @@
 // Writes (every one has a dry run that does all the checks and saves nothing, and re-reads after saving):
 //   aroflo.note.add      {jn, note}               Internal Only HTML note. note: one line, or lines with "## " headings
 //                                                 and "- " dot points ("  - " one in). Skips it if it's already there.
+//                                                 https:// addresses become clickable links (note.edit too).
 //   aroflo.note.edit     {jn, match, note, author} rewrites the one note containing match (15+ chars), only if author
 //                                                 wrote it. Saves with the notes area's Save Note, checks no stray note.
 //   aroflo.siteinfo.add  {jn, line}               one line on top of the task description (open tasks only), checks
@@ -208,14 +209,20 @@ ec.run(async function () {
   var notesPart = function () { var t = ec.text(), i = t.indexOf('Task Notes'), j = t.indexOf('Add Note (Text)'); return i < 0 ? '' : t.slice(i, j > i ? j : i + 400); };
   var flat = function (x) { return String(x || '').replace(/\s+/g, ' ').trim(); };
   var esc = function (x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  // https:// addresses in a note become clickable links that open in a new tab (Ethan, 7/12). Runs on escaped text,
+  // so nothing else in the note can turn into a tag. Trailing full stops, commas and brackets stay outside the link.
+  var linkify = function (h) { return String(h).replace(/https:\/\/(?:(?!&quot;|&lt;|&gt;)[^\s<>"'])+/g, function (u) {
+    var tail = (u.match(/[.,;:!?)\]]+$/) || [''])[0]; u = u.slice(0, u.length - tail.length);
+    return '<a href="' + u + '" target="_blank">' + u + '</a>' + tail; }); };
+  var escL = function (x) { return linkify(esc(x)); };
   // "## " lines bold, "- " lines dot points ("  - " one in), anything else a plain line. Same as the filer's queue.
   var noteHtml = function (src) {
     var h = '', lvl = 0, close = function (to) { while (lvl > to) { h += '</li></ul>'; lvl--; } };
     String(src || '').replace(/\r/g, '').split('\n').forEach(function (raw) {
       if (!raw.trim()) return;
       var m = raw.match(/^(\s*)[-•]\s+(.*)$/);
-      if (m) { var dep = m[1].length >= 2 ? 2 : 1; if (dep > lvl) { while (lvl < dep) { h += '<ul><li>'; lvl++; } h += esc(m[2].trim()); } else { close(dep); h += '</li><li>' + esc(m[2].trim()); } return; }
-      close(0); var hd = raw.match(/^\s*##\s+(.*)$/); h += hd ? '<p><b>' + esc(hd[1].trim()) + '</b></p>' : '<p>' + esc(raw.trim()) + '</p>';
+      if (m) { var dep = m[1].length >= 2 ? 2 : 1; if (dep > lvl) { while (lvl < dep) { h += '<ul><li>'; lvl++; } h += escL(m[2].trim()); } else { close(dep); h += '</li><li>' + escL(m[2].trim()); } return; }
+      close(0); var hd = raw.match(/^\s*##\s+(.*)$/); h += hd ? '<p><b>' + escL(hd[1].trim()) + '</b></p>' : '<p>' + escL(raw.trim()) + '</p>';
     });
     close(0); return h;
   };
@@ -238,7 +245,7 @@ ec.run(async function () {
   if (what == 'aroflo.note.add') {
     if (!A.note && !A.text) return ec.fail('note.add needs a note');
     var src = A.note || A.text, multi = /\n/.test(src);
-    var html = multi ? noteHtml(src) : '<p>' + esc(src) + '</p>', plain = multi ? notePlain(src) : flat(src);
+    var html = multi ? noteHtml(src) : '<p>' + escL(src) + '</p>', plain = multi ? notePlain(src) : flat(src);
     if (await toTask(A.jn)) return;
     await waitNotes();
     if (notesPart().indexOf(plain.slice(0, 80)) >= 0 && notesPart().indexOf(plain.slice(-60)) >= 0) return { ok: true, jn: A.jn, already: true };
@@ -258,7 +265,7 @@ ec.run(async function () {
     if (want.length < 15) return ec.fail('note.edit needs a match of 15 or more characters');
     if (!A.note) return ec.fail('note.edit needs the new note');
     if (!A.author) return ec.fail('note.edit needs author (whose note it has to be)');
-    var src2 = A.note, multi2 = /\n/.test(src2), html2 = multi2 ? noteHtml(src2) : '<p>' + esc(src2) + '</p>', plain2 = multi2 ? notePlain(src2) : flat(src2);
+    var src2 = A.note, multi2 = /\n/.test(src2), html2 = multi2 ? noteHtml(src2) : '<p>' + escL(src2) + '</p>', plain2 = multi2 ? notePlain(src2) : flat(src2);
     var linkSel = 'a.editNote, .editNote a, a[class*="editNote"]';
     if (S.fired) { // back after the save reloaded the page
       await waitNotes();
