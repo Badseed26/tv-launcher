@@ -123,7 +123,7 @@ Ethan wants everything doable from a chat with the PC off, using the TV as the c
 - Job code lives in `jobs/` and loads fresh from GitHub on every request (no build needed): `jobs/lib.js` (shared
   helpers) then `jobs/<area>.js`. It runs again on every page the job lands on, with `ec.state` carried over
   (`ec.go(url)` saves it). If a newer copy throws a script error, the TV runs the job once more with the last copy
-  that worked. Areas so far: aroflo (check, search, task, calendar, run, plus writes: note.add, note.edit, siteinfo.add, schedule.add, schedule.move), outlook (read only), web (tabs on CNW, Tradezone, Ambrose Tradies, AroFlo). `aroflo.run {js}` runs any bit of code on an
+  that worked. Areas so far: aroflo (check, search, task, calendar, files, file, run, plus writes: note.add, note.edit, siteinfo.add, schedule.add, schedule.move, quote.optiongroup, doc.copy), outlook (read only), web (tabs on CNW, Tradezone, Ambrose Tradies, AroFlo). `aroflo.run {js}` runs any bit of code on an
   AroFlo page and returns the result: use it to look at a page (and `ec.shot`) before writing or fixing a job.
 - Presses: `ec.press(target, {expect, what})` only presses exactly one visible match, scrolls it into view, checks
   nothing's on top, real finger tap in its middle, then waits for `expect`. Pictures before and after go in the
@@ -175,6 +175,30 @@ Ethan wants everything doable from a chat with the PC off, using the TV as the c
   {files:[{path, name, comment}], ref}` (or a step) puts AroFlo files into the open page's upload box: the app fetches
   each with the TV's AroFlo sign in (`ecApi.grab`, AroFlo only, 16 MB tops), batches of 4, and on Ambrose's image box
   waits for each batch then saves each card's comment (only when the cards line up exactly). Build 80 on.
+- Three jobs from the 7/12 Chrome fixes (the Hub's afx-quoteOptionGroup and afx-docCopy helpers, and the Ambrose photo
+  upload), so each is one tv_job:
+  - `aroflo.quote.optiongroup {jn, name, options: [{name, lines: [[item, partNo, qty, costEx], ...]}], removeOld: [names],
+    single}`: on the quote for jn (found through AroFlo's API, `/cf-api/quotes`) builds a pick-one option group (Add
+    Option Group, its menu's "Only one item can be selected", group_type 2; `single: false` leaves it as AroFlo makes it),
+    each option a folder (expandFolder) with its own lines, then takes the old top lines named in removeOld out with
+    AroFlo's own remove. Stops on an Approved, Accepted, Rejected or locked quote (the status list's shown text), if an old
+    line isn't there exactly once, or if a group with that name is already there and doesn't match. While it builds the
+    page can't send anything (any post would mean the build saves by itself: it stops). Every line is read back; dry
+    stops there and the page is thrown away. A real run presses Save Quote only when every check passed, then reads the
+    saved quote back (group, options, lines, old lines gone, other top lines still there).
+  - `aroflo.doc.copy {from, to, n: [..] | name | photos: true | docs: true | all: true, size}`: copies files from task
+    from to task to (JNs, 8 a job, 16 MB each). Plans first (both tasks, the files, KB, what's on the target already by
+    name, which is skipped), then on the target: Documents & Photos, Upload New Document, the originals one at a time
+    (an image whose bytes are PNG under a .jpg name goes up as .png), Done, and the target's list has to grow by the
+    files sent. The box's image size is set to Original if it has one (`size` picks another). Dry: the plan and a check
+    that the target shows Upload New Document (not pressed). Pass `timeout` (up to 900) for big lots.
+  - `web.ambrose.upload {po, booking, files: [{path, name, comment}], max, saveComments}` with args.url
+    .../PurchaseOrders: the web.ambrose way in, that booking's photos box, then the files (paths from `aroflo.files {jn,
+    paths: true}`, 12 a job) as originals (`max` px shrinks them) through web.upload's way, each card's comment typed in
+    and its Save Comment pressed (Save Comment isn't on the TV's block list, same as web.upload since 21/11;
+    `saveComments: false` leaves the comments typed in for Ethan to save). Checks the box's photo count grew by the files
+    sent. Ambrose saves a photo the moment it goes in, so dry never puts one in: it opens the box and grabs each file to
+    check it comes off AroFlo, and says what would happen.
 - Ambrose admin, tested 22/11 on PO 20332055 (JN 9518): landing page LOG IN, then Auth0 (acg.au.auth0.com, email
   step then password step) signed in by itself. The PO row only opens with a script click (a real tap doesn't). The PO
   page's Bookings is a fold-out h5; `web.ambrose {po}` opens it and lists each booking (type, status, start, end,

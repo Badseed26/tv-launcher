@@ -15,6 +15,8 @@
 // web.upload {files: [{path, name, comment}], ref}  AroFlo photos or documents into this page's upload box
 // web.run {js}                       any bit of code on the page (ec, A, S), for anything the rest can't do
 // web.sup {fn, args} | {calls}       the AroFlo supplier items script's quote bridge, on an open AroFlo quote (build 93 on)
+// web.ambrose.upload {po, booking, files: [{path, name, comment}], max, saveComments}
+//                                    AroFlo job photos (originals) onto one Ambrose booking's photos, a comment each
 // web.close                          close the tab now (the TV goes back how it was)
 // Every answer except web.text and web.run carries a fresh look at the page (a.look:false to skip it).
 ec.run(async function () {
@@ -413,7 +415,7 @@ ec.run(async function () {
     return { did: got ? 'saw "' + a.text + '"' : 'never saw "' + a.text + '"', found: !!got };
   };
   ops.sleep = async function (a) { await ec.sleep(Math.min(Number(a.ms) || 1000, 20000)); return { did: 'waited' }; };
-  // upload {jn, n: [1,2,3] | photos: 'all', ref, comments: ['...', ...], max: 2560}: AroFlo photos or documents into this
+  // upload {files: [{path, name, comment}], ref, max: 2560, saveComments}: AroFlo photos or documents into this
   // page's upload box (ref, or the one in an open dialog), straight from AroFlo, in batches of 4 (Ambrose crawls with
   // more). On Ambrose's image box it waits for each batch, then fills each new card's comment and presses its Save
   // comment (never a report save or submit). Paths come from aroflo.files with paths:true, or pass jn and the TV looks.
@@ -429,7 +431,7 @@ ec.run(async function () {
     var box = function () { return document.querySelector('.blazored-modal'); };
     var cards = function () { var m = box(); return m ? [].slice.call(m.querySelectorAll('.image-wrap')) : []; };
     var busy = function () { var m = box(); return !!m && (/Uploading/i.test(m.textContent) || !!m.querySelector('.spinner-border, .spinner, [role=progressbar]')); };
-    var did = [], commented = 0;
+    var did = [], commented = 0, filledOnly = 0;
     for (var b0 = 0; b0 < list.length; b0 += 4) {
       var batch = list.slice(b0, b0 + 4), files = [];
       for (var k = 0; k < batch.length; k++) {
@@ -465,7 +467,10 @@ ec.run(async function () {
             var ci = newCards[c].querySelector('input:not([type=file]), textarea');
             var sb = [].slice.call(newCards[c].querySelectorAll('button')).filter(function (b) { return /save comment/i.test(b.innerText); })[0];
             if (!ci || !sb || flat(ci.value)) continue;
-            ec.fill(ci, text); await ec.sleep(250); sb.click(); await ec.sleep(700); commented++;
+            ec.fill(ci, text); await ec.sleep(250);
+            // saveComments: false leaves each comment typed in for Ethan to press Save Comment himself
+            if (a.saveComments === false) { filledOnly++; continue; }
+            sb.click(); await ec.sleep(700); commented++;
           }
         }
       } else {
@@ -474,7 +479,8 @@ ec.run(async function () {
         if (!inp.multiple && files.length > 1) did.push('that box takes one file at a time, only the first went in');
       }
     }
-    return { did: did.join('; ') + (commented ? '; ' + commented + ' comments saved' : '') };
+    return { did: did.join('; ') + (commented ? '; ' + commented + ' comments saved' : '') + (filledOnly ? '; ' + filledOnly + ' comments typed in, not saved (Ethan presses Save Comment on each)' : ''),
+      commented: commented, filledOnly: filledOnly };
   };
   ops.shot = async function (a) {
     if (a.ref != null || a.sel) target(a).scrollIntoView({ block: 'center' });
@@ -509,7 +515,7 @@ ec.run(async function () {
     return answer({ did: did, pictures: S.pics || 0 });
   }
 
-  if (what == 'web.ambrose') return ambrose();
+  if (what == 'web.ambrose' || what == 'web.ambrose.upload') return ambrose();
 
   var one = { 'web.press': 'press', 'web.fill': 'fill', 'web.key': 'key', 'web.scroll': 'scroll', 'web.wait': 'wait', 'web.shot': 'shot', 'web.upload': 'upload' }[what];
   if (one) {
@@ -526,6 +532,17 @@ ec.run(async function () {
   async function ambrose() {
     var po = String(A.po || '').trim(), base = po.slice(0, 8);
     if (!/^\d{8}(-\d{2,3})?$/.test(po)) return ec.fail('po wants the Ambrose PO number, like 20332055 or 20332055-07');
+    // web.ambrose.upload (7/12): the same way in, then that booking's photos box, then the AroFlo photos with a comment each
+    var up = what == 'web.ambrose.upload';
+    if (up) {
+      var ufiles = [].concat(A.files || []);
+      if (!A.booking) return ec.fail('web.ambrose.upload needs booking (its n from web.ambrose {po})');
+      if (!ufiles.length) return ec.fail('web.ambrose.upload needs files: [{path, name, comment}] (aroflo.files {jn, paths: true} gives the paths)');
+      if (ufiles.length > 12) return ec.fail(ufiles.length + ' photos, 12 a job tops: send the rest in another job');
+      var badF = ufiles.filter(function (f) { return !f || !/^(\/|https:\/\/office\.aroflo\.com\/)/.test(String(f.path || '')) || !flat(f.name); });
+      if (badF.length) return ec.fail('every file needs an AroFlo path (from aroflo.files with paths: true) and a name');
+      A.open = 'images';
+    }
     if (/tradies\.ambrosebuilding/.test(location.host)) return answer({ did: 'on Tradies Web for PO ' + po, steps: S.amb });
     if (!/tradiesadmin/.test(location.host)) return ec.fail('not on Ambrose admin (' + location.host + ')');
     // just pressed LOG IN: it's on its way to the sign in page, let it go (this runs again there)
@@ -583,6 +600,7 @@ ec.run(async function () {
       var cell = r0.querySelectorAll('td')[col(which)];
       var hit = cell.querySelector('a[href], button, [role=button], .btn, .pointer-enabled, .pointer') || cell;
       var said = flat(hit.textContent);
+      if ((/^N\/?A$/i.test(said) || !said) && up) return ec.fail('booking ' + A.booking + ' has no photos box to open', { bookings: books });
       if (/^N\/?A$/i.test(said) || !said) return answer({ did: 'booking ' + A.booking + ' has no ' + A.open + ' to open', bookings: books, steps: S.amb });
       if (WEB_BLOCK.test(said)) return ec.fail('not pressing "' + said + '"');
       S.opened = A.open + ' on booking ' + A.booking + ' (' + books[A.booking - 1].type + ')'; ec.save();
@@ -593,9 +611,43 @@ ec.run(async function () {
       await ec.press(hit, { script: true, shots: false });
       await ec.waitFor(function () { return location.href != before || document.querySelector('.blazored-modal'); }, 15000, 300);
       await settle(4000);
+      if (up) return ambroseUpload(books[A.booking - 1]);
       return answer({ did: 'opened ' + S.opened, modal: !!document.querySelector('.blazored-modal'), steps: S.amb });
     }
+    if (up) return ec.fail('web.ambrose.upload needs booking (its n)', { bookings: books });
     return answer({ did: 'PO ' + po + ': ' + books.length + ' bookings. Open one with booking: n and open: images, report or tradies', bookings: books, steps: S.amb });
+  }
+
+  // The booking's photos box is open: plan (dry) or put the photos in. Each file is grabbed off AroFlo by the app with
+  // the TV's AroFlo sign in, originals unless max is given. Ambrose's box saves a photo the moment it goes in (Blazor),
+  // so a dry run never puts a file in: it grabs each one to check it comes through and says what would happen.
+  async function ambroseUpload(book) {
+    var m = document.querySelector('.blazored-modal');
+    if (!m) return ec.fail('booking ' + A.booking + '\'s photos box didn\'t open', { look: look({ chars: 600, max: 40 }) });
+    var fb = [].slice.call(m.querySelectorAll('input[type=file]'));
+    if (!fb.length) return ec.fail('no upload box in booking ' + A.booking + '\'s photos box', { look: look({ chars: 600, max: 40 }) });
+    var cardsNow = m.querySelectorAll('.image-wrap').length, files = [].concat(A.files);
+    var noted = function (f) { return flat(f.name) + (flat(f.comment) ? ' | ' + flat(f.comment).slice(0, 80) : ' | (no comment)'); };
+    if (ec.dry) {
+      var got = [];
+      for (var i = 0; i < files.length; i++) {
+        try { var f = await ec.grab(files[i].path, files[i].name); got.push(noted(files[i]) + ' | ' + Math.round(f.size / 1024) + ' KB ' + (f.type || '')); }
+        catch (e) { got.push(noted(files[i]) + ' | FAILED ' + e.message); }
+      }
+      var bad = got.filter(function (x) { return /\| FAILED /.test(x); }).length;
+      return answer({ dry: true, ok: !bad, booking: book, photosBoxOpen: true, photosThere: cardsNow, files: got,
+        did: 'plan only, nothing put in the box: ' + (files.length - bad) + ' of ' + files.length + ' photos came off AroFlo' + (bad ? ', ' + bad + ' FAILED' : '') +
+          (A.saveComments === false ? '. Comments would be typed in for Ethan to save' : '. Each comment would be typed in and its Save Comment pressed'), steps: S.amb });
+    }
+    var r = await ops.upload({ files: files, max: A.max != null ? A.max : 0, saveComments: A.saveComments });
+    var after = (document.querySelector('.blazored-modal') || document).querySelectorAll('.image-wrap').length;
+    await ec.shot('booking photos');
+    var o = { booking: book, photosBefore: cardsNow, photosAfter: after, did: r.did, commented: r.commented, filledOnly: r.filledOnly, steps: S.amb };
+    if (after < cardsNow + files.length) { o.look = look({ chars: 600, max: 40 }); return ec.fail('booking ' + A.booking + ' went from ' + cardsNow + ' to ' + after + ' photos, wanted ' + (cardsNow + files.length) + '. Check it on the phone page', o); }
+    var withText = files.filter(function (f) { return flat(f.comment); }).length;
+    if (A.saveComments !== false && r.commented < withText) o.comments = (withText - r.commented) + ' comments didn\'t go on (the cards didn\'t line up), add them by hand';
+    if (A.saveComments === false && r.filledOnly) o.comments = 'typed in, not saved: Ethan presses Save Comment on each card (phone page)';
+    return answer(o);
   }
 
   // web.sup {fn, args} or {calls: [{fn, args}, ...]}: the AroFlo supplier items script's quote bridge (ec-userscripts,
