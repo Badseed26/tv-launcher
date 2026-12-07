@@ -195,8 +195,8 @@ Ethan wants everything doable from a chat with the PC off, using the TV as the c
   - `web.ambrose.upload {po, booking, files: [{path, name, comment}], max, saveComments}` with args.url
     .../PurchaseOrders: the web.ambrose way in, that booking's photos box, then the files (paths from `aroflo.files {jn,
     paths: true}`, 12 a job) as originals (`max` px shrinks them) through web.upload's way, each card's comment typed in
-    and its Save Comment pressed (Save Comment isn't on the TV's block list, same as web.upload since 21/11;
-    `saveComments: false` leaves the comments typed in for Ethan to save). Checks the box's photo count grew by the files
+    for Ethan to press Save Comment himself, the same as the Hub (7/12; `saveComments: true` presses it, which only
+    Ethan's say so turns on). Checks the box's photo count grew by the files
     sent. Ambrose saves a photo the moment it goes in, so dry never puts one in: it opens the box and grabs each file to
     check it comes off AroFlo, and says what would happen.
 - Ambrose admin, tested 22/11 on PO 20332055 (JN 9518): landing page LOG IN, then Auth0 (acg.au.auth0.com, email

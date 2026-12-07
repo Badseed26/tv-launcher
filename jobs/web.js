@@ -637,16 +637,16 @@ ec.run(async function () {
       var bad = got.filter(function (x) { return /\| FAILED /.test(x); }).length;
       return answer({ dry: true, ok: !bad, booking: book, photosBoxOpen: true, photosThere: cardsNow, files: got,
         did: 'plan only, nothing put in the box: ' + (files.length - bad) + ' of ' + files.length + ' photos came off AroFlo' + (bad ? ', ' + bad + ' FAILED' : '') +
-          (A.saveComments === false ? '. Comments would be typed in for Ethan to save' : '. Each comment would be typed in and its Save Comment pressed'), steps: S.amb });
+          (A.saveComments !== true ? '. Comments would be typed in for Ethan to save' : '. Each comment would be typed in and its Save Comment pressed'), steps: S.amb });
     }
-    var r = await ops.upload({ files: files, max: A.max != null ? A.max : 0, saveComments: A.saveComments });
+    var r = await ops.upload({ files: files, max: A.max != null ? A.max : 0, saveComments: A.saveComments === true }); // 7/12: Save Comment stays Ethan's (as in the Hub) unless saveComments:true
     var after = (document.querySelector('.blazored-modal') || document).querySelectorAll('.image-wrap').length;
     await ec.shot('booking photos');
     var o = { booking: book, photosBefore: cardsNow, photosAfter: after, did: r.did, commented: r.commented, filledOnly: r.filledOnly, steps: S.amb };
     if (after < cardsNow + files.length) { o.look = look({ chars: 600, max: 40 }); return ec.fail('booking ' + A.booking + ' went from ' + cardsNow + ' to ' + after + ' photos, wanted ' + (cardsNow + files.length) + '. Check it on the phone page', o); }
     var withText = files.filter(function (f) { return flat(f.comment); }).length;
-    if (A.saveComments !== false && r.commented < withText) o.comments = (withText - r.commented) + ' comments didn\'t go on (the cards didn\'t line up), add them by hand';
-    if (A.saveComments === false && r.filledOnly) o.comments = 'typed in, not saved: Ethan presses Save Comment on each card (phone page)';
+    if (A.saveComments === true && r.commented < withText) o.comments = (withText - r.commented) + ' comments didn\'t go on (the cards didn\'t line up), add them by hand';
+    if (A.saveComments !== true && r.filledOnly) o.comments = 'typed in, not saved: Ethan presses Save Comment on each card (phone page)';
     return answer(o);
   }
 
