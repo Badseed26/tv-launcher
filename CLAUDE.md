@@ -272,6 +272,16 @@ the TV keeps a long poll open to it (`Link.java`), so a tool call reaches the TV
   chat: never put it in this public repo, a log, a notice or a page. No tool changes the address or clears what's
   held. Nothing in it reaches the
   Hub's channels, keys, alerts or tools. Never loosen what a build is taken on, and every change gets a test.
+- The drop box (7/12, `relay/src/drop.js`, Hub fix list item 1, on the `claude/relay-drop-box` branch: not deployed
+  till Ethan OKs it): how a picture pasted into a Claude chat reaches the Hub's upload step. hub_drop gives the chat a
+  one-use id and an address (`/drop/<id>`, 15 minutes, ten waiting at most); the chat POSTs the file's bytes there from
+  its own sandbox (the id is the only key: 128 random bits, one file, once; 16 MB at most, Content-Length first; JPEG,
+  PNG, WebP or PDF by their first bytes only, never HEIC or anything else). The PC Hub takes it once with its own key
+  (GET `/hub/drop?id=`, for a hub_run upload step's `{drop:'<id>'}`) and it's gone as it's handed over; anything not
+  taken in 15 minutes is cleared. hub_drop {id} only says whether the file is in yet. The phone Hub's key, Claude's
+  connector and the drop address itself never read a drop back. It holds files only and reaches nothing else (no
+  channel, tool, key, alert or phone); the Hub checks the file again and its upload still waits for Ethan's Allow.
+  Tests: `relay/test/drop.test.mjs`.
 - Phone alerts (28/11, `relay/src/push.js`): web push from the relay straight to Ethan's phone (Apple's or Google's push
   service only, every message encrypted for the phone, RFC 8291; VAPID keys made by the relay and kept in its storage, never
   in this repo). phone_pair gives a one-time code (15 min, 5 tries); Ethan opens `<relay>/push` on the phone (iPhone: Add to
