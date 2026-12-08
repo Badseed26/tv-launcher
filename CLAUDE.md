@@ -286,6 +286,9 @@ the TV keeps a long poll open to it (`Link.java`), so a tool call reaches the TV
   and lists or removes phones (`/hub/phone...`). The phone's Hub card (`/push/hub`) asks the Hub through its poll
   (`link_status`, `link_do`: stop, resume with the Hub PIN checked by the Hub, leave, leave-end); the relay never keeps
   the PIN. Tests: `node --test relay/test/*.test.mjs`.
+  Claude's `hub_alerts` (9/12, Ethan: "review the notifications so I can fix them or mass close them"): list (open ones,
+  narrowed by jn, src or level) and tick or untick by id. Ticking only closes it on the list; Claude does what a job alert
+  needs (or checks it's done) first and tells Ethan what it ticked.
   Turned on on Ethan's iPhone 28/11 (page v3). Lessons: the helper worker's scope must be `/push` (the page's own
   address; `/push/` never controls it, so setup hung), iPhones only ask for the permission inside the tap itself, and
   Claude keeps a copy of a connector's tool list, so new relay tools need EC TV disconnected and connected again in

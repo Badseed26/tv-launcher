@@ -196,6 +196,23 @@ test('relay routes: the Hub adds and reads alerts with its key, the phone ticks 
   assert.equal(n.isError, false);
   r = await go('/push/alerts', { headers: P });
   assert.equal((await r.json()).items.filter((x) => x.src === 'claude').length, 1);
+  // Claude's hub_alerts (9/12): lists the open ones, narrows, ticks and unticks, refuses junk ids
+  await go('/hub/alerts', { method: 'POST', headers: H, body: JSON.stringify({ items: [{ id: 'n-9530-1', level: 'major', title: '9530 Pearce', body: 'Burnt neutral at the board', jn: '9530' }, { id: 'hub-update-90', level: 'minor', title: 'Hub updating', body: 'Installing build 90.' }] }) });
+  let la = JSON.parse((await h.rpc('tools/call', { name: 'hub_alerts', arguments: {} }, O)).content[0].text);
+  assert.ok(la.items.some((x) => x.id === 'n-9530-1') && la.items.every((x) => !x.done), 'open ones only');
+  assert.ok(!la.items.some((x) => x.id === 'n-9527-9'), 'the ticked one stays out');
+  la = JSON.parse((await h.rpc('tools/call', { name: 'hub_alerts', arguments: { all: true } }, O)).content[0].text);
+  assert.equal(la.items.find((x) => x.id === 'n-9527-9').done, true, 'all:true shows ticked ones too');
+  la = JSON.parse((await h.rpc('tools/call', { name: 'hub_alerts', arguments: { jn: '9530' } }, O)).content[0].text);
+  assert.deepEqual(la.items.map((x) => x.id), ['n-9530-1'], 'by JN');
+  la = JSON.parse((await h.rpc('tools/call', { name: 'hub_alerts', arguments: { level: 'major' } }, O)).content[0].text);
+  assert.deepEqual(la.items.map((x) => x.id), ['n-9530-1']);
+  let tk = await h.rpc('tools/call', { name: 'hub_alerts', arguments: { action: 'tick', ids: ['hub-update-90', 'n-9530-1', 'nope-1234', '../x'] } }, O);
+  assert.deepEqual(JSON.parse(tk.content[0].text), { ticked: ['hub-update-90', 'n-9530-1'], notFound: ['nope-1234'] });
+  assert.equal(JSON.parse((await h.rpc('tools/call', { name: 'hub_alerts', arguments: {} }, O)).content[0].text).items.filter((x) => x.src !== 'claude').length, 0);
+  tk = await h.rpc('tools/call', { name: 'hub_alerts', arguments: { action: 'untick', ids: ['n-9530-1'] } }, O);
+  assert.equal(tk.isError, false);
+  assert.equal((await h.rpc('tools/call', { name: 'hub_alerts', arguments: { action: 'tick' } }, O)).isError, true, 'no ids, refused');
   // a phone can't use the Hub's routes, and the Hub's key can't read the phone side
   assert.equal((await go('/hub/alerts', { headers: P })).status, 401);
   // the roundup alarm runs without throwing
