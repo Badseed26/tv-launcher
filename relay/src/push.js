@@ -329,7 +329,14 @@ export class Push {
           authorization: await vapidHeader(v, ph.endpoint, origin), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream',
           ttl: '86400', urgency: 'high', ...(notice.tag ? { topic: notice.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'hub' } : {}) },
           body: await encryptFor(ph, payload) });
-        return { id: ph.id, status: r.status };
+        // A push service's own word for a refusal (Apple: BadJwtToken, TooManyRequests...), letters only, so a failed
+        // push can be told apart. Never the phone's address or keys.
+        let why;
+        if (!(r.status >= 200 && r.status < 300)) {
+          try { const t = (await r.text()).slice(0, 300); let j = null; try { j = JSON.parse(t); } catch (e) { /* plain text */ }
+            why = String((j && (j.reason || j.message || j.error)) || t).replace(/[^A-Za-z0-9 ]/g, '').slice(0, 40) || undefined; } catch (e) { /* no body */ }
+        }
+        return { id: ph.id, status: r.status, why };
       } catch (e) {
         return { id: ph.id, status: 0, error: String(e && e.message || e).slice(0, 80) };
       }
@@ -343,7 +350,8 @@ export class Push {
     });
     await this.savePhones(list);
     const ok = results.filter((r) => r.status >= 200 && r.status < 300).length;
-    return { sent: ok, phones: targets.length, dropped: gone.size || undefined, failed: results.filter((r) => !(r.status >= 200 && r.status < 300) && !gone.has(r.id)).map((r) => r.status || r.error) };
+    return { sent: ok, phones: targets.length, dropped: gone.size || undefined, failed: results.filter((r) => !(r.status >= 200 && r.status < 300) && !gone.has(r.id)).map((r) => r.status || r.error),
+      why: results.map((r) => r.why).filter(Boolean).slice(0, 3).length ? results.map((r) => r.why).filter(Boolean).slice(0, 3) : undefined };
   }
 
   async list() {

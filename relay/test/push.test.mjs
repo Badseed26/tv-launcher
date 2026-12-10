@@ -222,6 +222,12 @@ test('relay routes: the Hub adds and reads alerts with its key, the phone ticks 
   const { APP, SW } = await import('../src/push.js');
   new Function(APP);
   new Function(SW);
+  // a push the phone's push service turns away comes back with that service's own word for it (10/12), letters only
+  h.push.fetch = async () => ({ status: 400, text: async () => '{"reason":"BadJwtToken <b>https://x</b>"}' });
+  const bad = await h.rpc('tools/call', { name: 'phone_notify', arguments: { body: 'One more' } }, O);
+  assert.match(bad.content[0].text, /"failed":\[400\]/);
+  assert.match(bad.content[0].text, /"why":\["BadJwtToken bhttpsxb"\]/);
+  assert.doesNotMatch(bad.content[0].text, /apple|QWxs/, 'never the phone\'s push address');
 });
 
 test('Hub Link Hub card: the phone asks through the relay, the Hub answers on its own poll; phones and photos for the Link panel', async () => {
