@@ -222,6 +222,20 @@ test('relay routes: the Hub adds and reads alerts with its key, the phone ticks 
   const { APP, SW } = await import('../src/push.js');
   new Function(APP);
   new Function(SW);
+  // the Topic header is never a length Apple turns away (1 over a multiple of 4), and stays 32 at most (11/12)
+  const { pushTopic } = await import('../src/push.js');
+  assert.equal(pushTopic('roundup'), 'roundup');
+  assert.equal(pushTopic('c-hub-101'), 'c-hub-101_');
+  assert.equal(pushTopic('cmxhf8zpu'), 'cmxhf8zpu_');
+  assert.equal(pushTopic('a b/c'), 'abc');
+  assert.equal(pushTopic('x'.repeat(40)).length, 32);
+  assert.equal(pushTopic('x'.repeat(33)).length, 32);
+  assert.equal(pushTopic(''), 'hub');
+  for (let n = 1; n <= 40; n++) { const t = pushTopic('y'.repeat(n)); assert.ok(t.length % 4 !== 1 && t.length <= 32 && /^[A-Za-z0-9_-]+$/.test(t), 'length ' + n); }
+  const heads = [];
+  h.push.fetch = async (u, o) => { heads.push(o.headers.topic); return { status: 201 }; };
+  await h.rpc('tools/call', { name: 'phone_notify', arguments: { body: 'Topic check' } }, O);
+  assert.ok(heads.length === 1 && heads[0].length % 4 !== 1, 'an untagged note goes out with a topic Apple takes');
   // a push the phone's push service turns away comes back with that service's own word for it (10/12), letters only
   h.push.fetch = async () => ({ status: 400, text: async () => '{"reason":"BadJwtToken <b>https://x</b>"}' });
   const bad = await h.rpc('tools/call', { name: 'phone_notify', arguments: { body: 'One more' } }, O);

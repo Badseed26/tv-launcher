@@ -65,6 +65,15 @@ export async function encryptFor(sub, payload) {
 }
 
 // The relay's own VAPID keys (RFC 8292), made once.
+// The Topic header: 32 URL-safe base64 characters at most. Apple also turns away (400 BadWebPushTopic) one whose
+// length is 1 over a multiple of 4, which no base64 text can be (11/12: every notice with a 9 or 13 character id,
+// Claude's untagged notes among them, never reached the phone). Such a topic gets one more character.
+export function pushTopic(tag) {
+  let t = String(tag || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'hub';
+  if (t.length % 4 === 1) t = t.length < 32 ? t + '_' : t.slice(0, 31);
+  return t;
+}
+
 export async function vapidKeys(storage) {
   let v = await storage.get('vapid');
   if (!v) {
@@ -327,7 +336,7 @@ export class Push {
       try {
         const r = await this.fetch(ph.endpoint, { method: 'POST', headers: {
           authorization: await vapidHeader(v, ph.endpoint, origin), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream',
-          ttl: '86400', urgency: 'high', ...(notice.tag ? { topic: notice.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'hub' } : {}) },
+          ttl: '86400', urgency: 'high', ...(notice.tag ? { topic: pushTopic(notice.tag) } : {}) },
           body: await encryptFor(ph, payload) });
         // A push service's own word for a refusal (Apple: BadJwtToken, TooManyRequests...), letters only, so a failed
         // push can be told apart. Never the phone's address or keys.
